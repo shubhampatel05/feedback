@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MessageSquareText, TrendingUp, TrendingDown, AlertCircle } from "lucide-react";
+import { MessageSquareText, TrendingUp, TrendingDown, AlertCircle, Sparkles } from "lucide-react";
 import { Header } from "@/components/dashboard/Header";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { SentimentPieChart } from "@/components/dashboard/SentimentPieChart";
@@ -7,7 +7,8 @@ import { WordCloud } from "@/components/dashboard/WordCloud";
 import { AspectAnalysis } from "@/components/dashboard/AspectAnalysis";
 import { FeedbackInput } from "@/components/dashboard/FeedbackInput";
 import { RecentFeedback } from "@/components/dashboard/RecentFeedback";
-import { analyzeFeedback, type AnalysisResult } from "@/lib/analyzeFeedback";
+import { analyzeFeedbackWithAI, analyzeFeedbackLocal, type AnalysisResult } from "@/lib/analyzeFeedback";
+import { useToast } from "@/hooks/use-toast";
 
 // Initial demo data
 const initialData: AnalysisResult = {
@@ -47,15 +48,47 @@ const initialData: AnalysisResult = {
 const Index = () => {
   const [data, setData] = useState<AnalysisResult>(initialData);
   const [isLoading, setIsLoading] = useState(false);
+  const [useAI, setUseAI] = useState(true);
+  const { toast } = useToast();
 
-  const handleAnalyze = (feedback: string) => {
+  const handleAnalyze = async (feedback: string) => {
     setIsLoading(true);
-    // Simulate processing time
-    setTimeout(() => {
-      const result = analyzeFeedback(feedback);
-      setData(result);
+    
+    try {
+      if (useAI) {
+        const result = await analyzeFeedbackWithAI(feedback);
+        setData(result);
+        toast({
+          title: "AI Analysis Complete",
+          description: `Analyzed ${result.feedbackItems.length} feedback items using advanced NLP.`,
+        });
+      } else {
+        // Fallback to local analysis
+        const result = analyzeFeedbackLocal(feedback);
+        setData(result);
+        toast({
+          title: "Analysis Complete",
+          description: `Analyzed ${result.feedbackItems.length} feedback items using rule-based system.`,
+        });
+      }
+    } catch (error) {
+      console.error("Analysis error:", error);
+      toast({
+        variant: "destructive",
+        title: "Analysis Failed",
+        description: error instanceof Error ? error.message : "Failed to analyze feedback. Using fallback method.",
+      });
+      
+      // Fallback to local analysis on error
+      try {
+        const result = analyzeFeedbackLocal(feedback);
+        setData(result);
+      } catch (fallbackError) {
+        console.error("Fallback analysis also failed:", fallbackError);
+      }
+    } finally {
       setIsLoading(false);
-    }, 1500);
+    }
   };
 
   const totalFeedback = data.sentiment.positive + data.sentiment.negative + data.sentiment.neutral;
@@ -65,6 +98,21 @@ const Index = () => {
       <Header />
       
       <main className="container mx-auto px-4 py-8">
+        {/* AI Toggle */}
+        <div className="mb-6 flex items-center justify-end">
+          <button
+            onClick={() => setUseAI(!useAI)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${
+              useAI 
+                ? "bg-primary text-primary-foreground shadow-md" 
+                : "bg-muted text-muted-foreground hover:bg-muted/80"
+            }`}
+          >
+            <Sparkles className="w-4 h-4" />
+            {useAI ? "AI-Powered Analysis" : "Rule-Based Analysis"}
+          </button>
+        </div>
+
         {/* Stats Row */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           <StatCard
@@ -120,7 +168,10 @@ const Index = () => {
         {/* Footer Info */}
         <div className="mt-12 text-center">
           <p className="text-sm text-muted-foreground">
-            Powered by NLP & Machine Learning • Naive Bayes Classification • 88.5% Accuracy
+            {useAI 
+              ? "Powered by Gemini AI • Advanced NLP Classification • Real-time Analysis"
+              : "Powered by NLP & Machine Learning • Naive Bayes Classification • 88.5% Accuracy"
+            }
           </p>
         </div>
       </main>
