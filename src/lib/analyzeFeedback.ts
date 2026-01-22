@@ -1,27 +1,3 @@
-// Simple rule-based sentiment analysis for demo purposes
-// In production, this would use NLP/ML models
-
-const positiveWords = [
-  "excellent", "great", "amazing", "wonderful", "fantastic", "helpful",
-  "supportive", "knowledgeable", "love", "best", "good", "innovative",
-  "engaging", "available", "professional", "outstanding", "perfect"
-];
-
-const negativeWords = [
-  "terrible", "bad", "poor", "awful", "horrible", "slow", "unreliable",
-  "declined", "worst", "needs", "improvement", "urgent", "lacking",
-  "disappointing", "frustrating", "inadequate", "issues", "problems"
-];
-
-const aspectKeywords: Record<string, string[]> = {
-  "Faculty Performance": ["faculty", "professor", "teacher", "teaching", "lecture", "instructor"],
-  "Infrastructure": ["infrastructure", "building", "lab", "computer", "facilities", "equipment", "classroom"],
-  "WiFi & Connectivity": ["wifi", "internet", "connectivity", "network", "connection", "online"],
-  "Library & Resources": ["library", "books", "resources", "study", "learning"],
-  "Administration": ["admin", "administrative", "process", "document", "registration", "office"],
-  "Cafeteria": ["cafeteria", "food", "canteen", "meal", "lunch"]
-};
-
 export interface AnalysisResult {
   sentiment: {
     positive: number;
@@ -47,7 +23,92 @@ export interface AnalysisResult {
   }[];
 }
 
-function analyzeSentiment(text: string): { sentiment: "positive" | "negative" | "neutral"; confidence: number } {
+export async function analyzeFeedbackWithAI(feedbackText: string): Promise<AnalysisResult> {
+  const lines = feedbackText.split("\n").filter(line => line.trim());
+  
+  if (lines.length === 0) {
+    throw new Error("No feedback to analyze");
+  }
+
+  const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+  const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+
+  if (!supabaseUrl || !supabaseKey) {
+    throw new Error("Backend not configured");
+  }
+
+  const response = await fetch(`${supabaseUrl}/functions/v1/analyze-sentiment`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${supabaseKey}`,
+    },
+    body: JSON.stringify({ feedbackItems: lines }),
+  });
+
+  if (!response.ok) {
+    if (response.status === 429) {
+      throw new Error("Rate limit exceeded. Please try again in a moment.");
+    }
+    if (response.status === 402) {
+      throw new Error("AI credits exhausted. Please add credits to continue.");
+    }
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.error || "Failed to analyze feedback");
+  }
+
+  const data = await response.json();
+
+  if (data.error) {
+    throw new Error(data.error);
+  }
+
+  // Ensure the response has all required fields with defaults
+  return {
+    sentiment: data.sentiment || { positive: 0, negative: 0, neutral: 0 },
+    feedbackItems: (data.feedbackItems || []).map((item: any) => ({
+      text: item.text || "",
+      sentiment: item.sentiment || "neutral",
+      confidence: Math.min(0.99, Math.max(0.5, item.confidence || 0.7)),
+    })),
+    aspects: (data.aspects || []).map((aspect: any) => ({
+      name: aspect.name || "General",
+      positive: aspect.positive || 0,
+      negative: aspect.negative || 0,
+      neutral: aspect.neutral || 0,
+      keywords: aspect.keywords || [],
+    })),
+    words: (data.words || []).map((word: any) => ({
+      text: word.text || "",
+      value: word.value || 1,
+      sentiment: word.sentiment,
+    })),
+  };
+}
+
+// Fallback rule-based analysis (used if AI fails)
+const positiveWords = [
+  "excellent", "great", "amazing", "wonderful", "fantastic", "helpful",
+  "supportive", "knowledgeable", "love", "best", "good", "innovative",
+  "engaging", "available", "professional", "outstanding", "perfect"
+];
+
+const negativeWords = [
+  "terrible", "bad", "poor", "awful", "horrible", "slow", "unreliable",
+  "declined", "worst", "needs", "improvement", "urgent", "lacking",
+  "disappointing", "frustrating", "inadequate", "issues", "problems"
+];
+
+const aspectKeywords: Record<string, string[]> = {
+  "Faculty Performance": ["faculty", "professor", "teacher", "teaching", "lecture", "instructor"],
+  "Infrastructure": ["infrastructure", "building", "lab", "computer", "facilities", "equipment", "classroom"],
+  "WiFi & Connectivity": ["wifi", "internet", "connectivity", "network", "connection", "online"],
+  "Library & Resources": ["library", "books", "resources", "study", "learning"],
+  "Administration": ["admin", "administrative", "process", "document", "registration", "office"],
+  "Cafeteria": ["cafeteria", "food", "canteen", "meal", "lunch"]
+};
+
+function analyzeSentimentLocal(text: string): { sentiment: "positive" | "negative" | "neutral"; confidence: number } {
   const lowerText = text.toLowerCase();
   
   let positiveScore = 0;
@@ -88,7 +149,6 @@ function extractKeywords(texts: string[]): { text: string; value: number; sentim
   
   texts.forEach(text => {
     const words = text.toLowerCase().replace(/[^\w\s]/g, "").split(/\s+/);
-    const textSentiment = analyzeSentiment(text).sentiment;
     
     words.forEach(word => {
       if (word.length > 3 && !stopWords.includes(word)) {
@@ -126,7 +186,7 @@ function analyzeAspects(texts: string[]): AnalysisResult["aspects"] {
       const isRelevant = keywords.some(keyword => lowerText.includes(keyword));
       
       if (isRelevant) {
-        const { sentiment } = analyzeSentiment(text);
+        const { sentiment } = analyzeSentimentLocal(text);
         if (sentiment === "positive") positive++;
         else if (sentiment === "negative") negative++;
         else neutral++;
@@ -153,7 +213,7 @@ function analyzeAspects(texts: string[]): AnalysisResult["aspects"] {
   );
 }
 
-export function analyzeFeedback(feedbackText: string): AnalysisResult {
+export function analyzeFeedbackLocal(feedbackText: string): AnalysisResult {
   const lines = feedbackText.split("\n").filter(line => line.trim());
   
   let positive = 0;
@@ -161,7 +221,7 @@ export function analyzeFeedback(feedbackText: string): AnalysisResult {
   let neutral = 0;
   
   const feedbackItems = lines.map(text => {
-    const result = analyzeSentiment(text);
+    const result = analyzeSentimentLocal(text);
     
     if (result.sentiment === "positive") positive++;
     else if (result.sentiment === "negative") negative++;
