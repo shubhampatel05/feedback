@@ -25,7 +25,7 @@ export interface AnalysisResult {
 
 export async function analyzeFeedbackWithAI(feedbackText: string): Promise<AnalysisResult> {
   const lines = feedbackText.split("\n").filter(line => line.trim());
-  
+
   if (lines.length === 0) {
     throw new Error("No feedback to analyze");
   }
@@ -66,19 +66,19 @@ export async function analyzeFeedbackWithAI(feedbackText: string): Promise<Analy
   // Ensure the response has all required fields with defaults
   return {
     sentiment: data.sentiment || { positive: 0, negative: 0, neutral: 0 },
-    feedbackItems: (data.feedbackItems || []).map((item: any) => ({
+    feedbackItems: (data.feedbackItems || []).map((item: { text?: string; sentiment?: "neutral" | "positive" | "negative"; confidence?: number }) => ({
       text: item.text || "",
       sentiment: item.sentiment || "neutral",
       confidence: Math.min(0.99, Math.max(0.5, item.confidence || 0.7)),
     })),
-    aspects: (data.aspects || []).map((aspect: any) => ({
+    aspects: (data.aspects || []).map((aspect: { name?: string; positive?: number; negative?: number; neutral?: number; keywords?: string[] }) => ({
       name: aspect.name || "General",
       positive: aspect.positive || 0,
       negative: aspect.negative || 0,
       neutral: aspect.neutral || 0,
       keywords: aspect.keywords || [],
     })),
-    words: (data.words || []).map((word: any) => ({
+    words: (data.words || []).map((word: { text?: string; value?: number; sentiment?: "positive" | "negative" | "neutral" }) => ({
       text: word.text || "",
       value: word.value || 1,
       sentiment: word.sentiment,
@@ -110,24 +110,24 @@ const aspectKeywords: Record<string, string[]> = {
 
 function analyzeSentimentLocal(text: string): { sentiment: "positive" | "negative" | "neutral"; confidence: number } {
   const lowerText = text.toLowerCase();
-  
+
   let positiveScore = 0;
   let negativeScore = 0;
-  
+
   positiveWords.forEach(word => {
     if (lowerText.includes(word)) positiveScore++;
   });
-  
+
   negativeWords.forEach(word => {
     if (lowerText.includes(word)) negativeScore++;
   });
-  
+
   const totalScore = positiveScore + negativeScore;
-  
+
   if (totalScore === 0) {
     return { sentiment: "neutral", confidence: 0.5 };
   }
-  
+
   if (positiveScore > negativeScore) {
     return {
       sentiment: "positive",
@@ -139,24 +139,24 @@ function analyzeSentimentLocal(text: string): { sentiment: "positive" | "negativ
       confidence: 0.6 + (negativeScore / totalScore) * 0.35
     };
   }
-  
+
   return { sentiment: "neutral", confidence: 0.55 };
 }
 
 function extractKeywords(texts: string[]): { text: string; value: number; sentiment?: "positive" | "negative" | "neutral" }[] {
   const wordCount: Record<string, { count: number; sentiment?: "positive" | "negative" | "neutral" }> = {};
   const stopWords = ["the", "a", "an", "is", "are", "was", "were", "be", "been", "being", "have", "has", "had", "do", "does", "did", "will", "would", "could", "should", "may", "might", "must", "shall", "can", "need", "dare", "ought", "used", "to", "of", "in", "for", "on", "with", "at", "by", "from", "as", "into", "through", "during", "before", "after", "above", "below", "between", "under", "again", "further", "then", "once", "here", "there", "when", "where", "why", "how", "all", "each", "few", "more", "most", "other", "some", "such", "no", "nor", "not", "only", "own", "same", "so", "than", "too", "very", "just", "and", "but", "if", "or", "because", "until", "while", "this", "that", "these", "those", "i", "me", "my", "we", "our", "you", "your", "he", "him", "his", "she", "her", "it", "its", "they", "them", "their", "what", "which", "who", "whom", "whose"];
-  
+
   texts.forEach(text => {
     const words = text.toLowerCase().replace(/[^\w\s]/g, "").split(/\s+/);
-    
+
     words.forEach(word => {
       if (word.length > 3 && !stopWords.includes(word)) {
         if (!wordCount[word]) {
           wordCount[word] = { count: 0 };
         }
         wordCount[word].count++;
-        
+
         if (positiveWords.includes(word)) {
           wordCount[word].sentiment = "positive";
         } else if (negativeWords.includes(word)) {
@@ -165,7 +165,7 @@ function extractKeywords(texts: string[]): { text: string; value: number; sentim
       }
     });
   });
-  
+
   return Object.entries(wordCount)
     .map(([text, data]) => ({ text, value: data.count, sentiment: data.sentiment }))
     .sort((a, b) => b.value - a.value)
@@ -174,29 +174,29 @@ function extractKeywords(texts: string[]): { text: string; value: number; sentim
 
 function analyzeAspects(texts: string[]): AnalysisResult["aspects"] {
   const aspects: AnalysisResult["aspects"] = [];
-  
+
   Object.entries(aspectKeywords).forEach(([aspectName, keywords]) => {
     let positive = 0;
     let negative = 0;
     let neutral = 0;
     const foundKeywords: Set<string> = new Set();
-    
+
     texts.forEach(text => {
       const lowerText = text.toLowerCase();
       const isRelevant = keywords.some(keyword => lowerText.includes(keyword));
-      
+
       if (isRelevant) {
         const { sentiment } = analyzeSentimentLocal(text);
         if (sentiment === "positive") positive++;
         else if (sentiment === "negative") negative++;
         else neutral++;
-        
+
         keywords.forEach(keyword => {
           if (lowerText.includes(keyword)) foundKeywords.add(keyword);
         });
       }
     });
-    
+
     if (positive + negative + neutral > 0) {
       aspects.push({
         name: aspectName,
@@ -207,32 +207,32 @@ function analyzeAspects(texts: string[]): AnalysisResult["aspects"] {
       });
     }
   });
-  
-  return aspects.sort((a, b) => 
+
+  return aspects.sort((a, b) =>
     (b.positive + b.negative + b.neutral) - (a.positive + a.negative + a.neutral)
   );
 }
 
 export function analyzeFeedbackLocal(feedbackText: string): AnalysisResult {
   const lines = feedbackText.split("\n").filter(line => line.trim());
-  
+
   let positive = 0;
   let negative = 0;
   let neutral = 0;
-  
+
   const feedbackItems = lines.map(text => {
     const result = analyzeSentimentLocal(text);
-    
+
     if (result.sentiment === "positive") positive++;
     else if (result.sentiment === "negative") negative++;
     else neutral++;
-    
+
     return {
       text: text.trim(),
       ...result
     };
   });
-  
+
   return {
     sentiment: { positive, negative, neutral },
     feedbackItems,

@@ -19,7 +19,7 @@ export function SentimentPieChart({ data }: SentimentPieChartProps) {
 
   const total = data.positive + data.negative + data.neutral;
 
-  const CustomTooltip = ({ active, payload }: any) => {
+  const CustomTooltip = ({ active, payload }: { active?: boolean; payload?: { name: string; value: number }[] }) => {
     if (active && payload && payload.length) {
       const percentage = ((payload[0].value / total) * 100).toFixed(1);
       return (

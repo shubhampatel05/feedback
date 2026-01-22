@@ -53,38 +53,55 @@ const Index = () => {
 
   const handleAnalyze = async (feedback: string) => {
     setIsLoading(true);
-    
+
+    // Check if AI is configured
+    const hasAIConfig = import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+
     try {
-      if (useAI) {
+      if (useAI && hasAIConfig) {
         const result = await analyzeFeedbackWithAI(feedback);
         setData(result);
         toast({
           title: "AI Analysis Complete",
-          description: `Analyzed ${result.feedbackItems.length} feedback items using advanced NLP.`,
+          description: `Analyzed ${result.feedbackItems.length} feedback items using Gemini AI.`,
         });
       } else {
         // Fallback to local analysis
         const result = analyzeFeedbackLocal(feedback);
         setData(result);
-        toast({
-          title: "Analysis Complete",
-          description: `Analyzed ${result.feedbackItems.length} feedback items using rule-based system.`,
-        });
+
+        if (useAI && !hasAIConfig) {
+          toast({
+            title: "AI Not Configured",
+            description: "Showing rule-based analysis. Connect Supabase to enable AI features.",
+            variant: "default",
+          });
+        } else {
+          toast({
+            title: "Analysis Complete",
+            description: `Analyzed ${result.feedbackItems.length} feedback items using rule-based system.`,
+          });
+        }
       }
     } catch (error) {
       console.error("Analysis error:", error);
-      toast({
-        variant: "destructive",
-        title: "Analysis Failed",
-        description: error instanceof Error ? error.message : "Failed to analyze feedback. Using fallback method.",
-      });
-      
+
       // Fallback to local analysis on error
       try {
         const result = analyzeFeedbackLocal(feedback);
         setData(result);
+        toast({
+          variant: "destructive",
+          title: "AI Analysis Failed",
+          description: "Falling back to rule-based analysis.",
+        });
       } catch (fallbackError) {
         console.error("Fallback analysis also failed:", fallbackError);
+        toast({
+          variant: "destructive",
+          title: "Analysis Failed",
+          description: "Could not analyze feedback.",
+        });
       }
     } finally {
       setIsLoading(false);
@@ -96,17 +113,16 @@ const Index = () => {
   return (
     <div className="min-h-screen bg-background">
       <Header />
-      
+
       <main className="container mx-auto px-4 py-8">
         {/* AI Toggle */}
         <div className="mb-6 flex items-center justify-end">
           <button
             onClick={() => setUseAI(!useAI)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${
-              useAI 
-                ? "bg-primary text-primary-foreground shadow-md" 
+            className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium transition-all ${useAI
+                ? "bg-primary text-primary-foreground shadow-md"
                 : "bg-muted text-muted-foreground hover:bg-muted/80"
-            }`}
+              }`}
           >
             <Sparkles className="w-4 h-4" />
             {useAI ? "AI-Powered Analysis" : "Rule-Based Analysis"}
@@ -150,12 +166,12 @@ const Index = () => {
           {/* Left Column */}
           <div className="lg:col-span-2 space-y-6">
             <FeedbackInput onAnalyze={handleAnalyze} isLoading={isLoading} />
-            
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <SentimentPieChart data={data.sentiment} />
               <WordCloud words={data.words} />
             </div>
-            
+
             <AspectAnalysis aspects={data.aspects} />
           </div>
 
@@ -168,7 +184,7 @@ const Index = () => {
         {/* Footer Info */}
         <div className="mt-12 text-center">
           <p className="text-sm text-muted-foreground">
-            {useAI 
+            {useAI
               ? "Powered by Gemini AI • Advanced NLP Classification • Real-time Analysis"
               : "Powered by NLP & Machine Learning • Naive Bayes Classification • 88.5% Accuracy"
             }
